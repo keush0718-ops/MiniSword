@@ -10,10 +10,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -45,7 +45,7 @@ public final class MiniSwordClient implements ClientModInitializer {
                 GLFW.GLFW_KEY_RIGHT_SHIFT,
                 category));
 
-        ClientTickEvents.END_CLIENT_TICK.register(MiniSwordClient::onTick);
+        ClientTickEvents.START_CLIENT_TICK.register(MiniSwordClient::onTick);
 
         HudElementRegistry.addLast(
                 Identifier.fromNamespaceAndPath(MOD_ID, "indicator"),
@@ -69,8 +69,10 @@ public final class MiniSwordClient implements ClientModInitializer {
         if (mc.screen != null || mc.isPaused()) return;
         if (!player.isAlive() || player.isSpectator() || player.isUsingItem()) return;
 
+        // Respect the vanilla attack cooldown.
         if (player.getAttackStrengthScale(0.0f) < 1.0f) return;
 
+        // Vanilla crosshair target: stops at blocks, so no attacks through walls.
         HitResult hit = mc.hitResult;
         if (hit == null || hit.getType() != HitResult.Type.ENTITY) return;
 
@@ -80,14 +82,28 @@ public final class MiniSwordClient implements ClientModInitializer {
         Vec3 eye = player.getEyePosition();
         if (eye.distanceToSqr(hit.getLocation()) > MAX_DISTANCE_SQ) return;
 
+        // Hit only with a critical: wait until the player is falling.
+        boolean critReady = !player.onGround()
+                && player.fallDistance > 0.0
+                && player.getDeltaMovement().y < 0.0
+                && !player.isInWater()
+                && !player.onClimbable()
+                && !player.isPassenger()
+                && !player.hasEffect(MobEffects.BLINDNESS);
+
+        if (!critReady) return;
+
+        // Vanilla gives no critical hit while sprinting.
+        player.setSprinting(false);
+
         mc.gameMode.attack(player, target);
         player.swing(InteractionHand.MAIN_HAND);
     }
 
     private static boolean isValidTarget(Entity e) {
         return e instanceof LivingEntity
-                && !(e instanceof Player)
                 && !(e instanceof ArmorStand)
+                && !e.isSpectator()
                 && e.isAlive()
                 && e.isAttackable();
     }
